@@ -74,7 +74,7 @@ class uiSection():
 class inspectionInterface(uiSection):
     def __init__(self, name, elements):
         super().__init__(name, elements)
-    def matchToBody(self, body):
+    def matchToBody(self, body): #Match inspection UI to the selected body.
         self.body = body
         self.elements[1].text = body.name
         self.elements[2].colour = body.colour
@@ -87,12 +87,12 @@ class inspectionInterface(uiSection):
             self.elements[7].text = str(body.rotateSpeed)
         else:
             self.elements[7].text = '1'
-        self.elements[8].text = str(body.position[0])
-        self.elements[9].text = str(body.position[1])
-        self.elements[10].text = str(body.position[2])
-        self.elements[11].text = str(body.velocity[0])
-        self.elements[12].text = str(body.velocity[1])
-        self.elements[13].text = str(body.velocity[2])
+        self.elements[8].text = str(round(body.position[0], 4))
+        self.elements[9].text = str(round(body.position[1]))
+        self.elements[10].text = str(round(body.position[2]))
+        self.elements[11].text = str(round(body.velocity[0]))
+        self.elements[12].text = str(round(body.velocity[1]))
+        self.elements[13].text = str(round(body.velocity[2]))
         if body.__class__.__name__ == 'Planet':
             self.elements[14].hide()
             self.elements[28].hide()
@@ -107,7 +107,7 @@ class inspectionInterface(uiSection):
             if x != 2: #Element 2 is the wireframe itself, element 0 is a rectangle. Neither has a value attribute
                 self.elements[x].value = self.elements[x].text
 
-    def updateWireframe(self):
+    def updateWireframe(self): #Match the body to the input boxes.
         self.elements[1].value = self.elements[1].text
         self.body.name = self.elements[1].value
         self.elements[2].colour = getColour(self.elements[3].value)
@@ -137,6 +137,7 @@ class presetsInterface(uiSection): #Handled a little differently due to dynamic 
         super().__init__(name, elements)
         self.page = 1
         self.lastPage = int(np.ceil(len(self.elements)/3))
+        print(self.lastPage)
         self.baseElements = []
         for x in range(100): #stars
             self.baseElements.append(circle((random.randint(0, 1400), random.randint(0, 800)), (255, 255, 255), False, False, 1))
@@ -148,10 +149,9 @@ class presetsInterface(uiSection): #Handled a little differently due to dynamic 
         self.baseElements.append(button((1300, 725), (50, 50, 50), False, False, 'Back', 'Comic Sans MS', 30, (255, 200, 200), (100, 50), 'swapPresets+Main'))
         self.baseElements.append(text((700, 725), (255,255,255), False, False, 'Page 1 of 1', 'Comic Sans MS', 30))
         self.dynamElements = []
-    def addPreset():
-        pass
-    def delPreset():
-        pass
+    def addPreset(self, preset):
+        self.elements.append(preset)
+        self.lastPage = int(np.ceil(len(self.elements)/3))
     def render(self): #Split into 3 presets at a time. 
         if self.visible:
             self.baseElements[-1].text = f'Page {str(self.page)} of {str(self.lastPage)}'
@@ -174,8 +174,8 @@ class presetsInterface(uiSection): #Handled a little differently due to dynamic 
             self.dynamElements.append(rectangle((200, 100+200*x), (30+10*x, 30+10*x, 30+10*x), False, False, (1000, 200)))
             self.dynamElements.append(text((700, 125+200*x), (255,255,255), False, False, names[x][0], 'Comic Sans MS', 40))
             self.dynamElements.append(text((700, 175+200*x), (255,255,255), False, False, names[x][1], 'Comic Sans MS', 20))
-            self.dynamElements.append(button((1100, 275+200*x), (75, 75, 75), False, False, 'Load', 'Comic Sans MS', 40, (255, 255, 255), (200, 50), 'load'+names[x][0]))
-            self.dynamElements.append(button((225, 275+200*x), (75, 75, 75), False, False, '3', 'wingdings2', 40, (255, 255, 255), (50, 50), 'del'+names[x][0]))
+            self.dynamElements.append(button((1100, 275+200*x), (75, 75, 75), False, False, 'Load', 'Comic Sans MS', 40, (255, 255, 255), (200, 50), 'load'+names[x][0]+':'+names[x][1]))
+            self.dynamElements.append(button((225, 275+200*x), (75, 75, 75), False, False, '3', 'wingdings2', 40, (255, 255, 255), (50, 50), 'del'+names[x][0]+':'+names[x][1]))
     def prevPage(self):
         self.page -= 1
         if self.page <= 0:
@@ -187,6 +187,7 @@ class presetsInterface(uiSection): #Handled a little differently due to dynamic 
             self.page = 1
     def show(self):
         self.visible = True
+        self.page = 1
     def hide(self):
         self.visible = False
     def detectClicks(self):
@@ -202,7 +203,7 @@ class presetsInterface(uiSection): #Handled a little differently due to dynamic 
         else:
             return False
 
-class settingsInterface(uiSection): #Needs to pass variables back to the renderer, so a few extra fucntions are needed.
+class settingsInterface(uiSection): #Needs to pass variables back to the renderer, so a few extra functions are needed.
     def __init__(self, name, elements, type):
         super().__init__(name, elements)
         self.type = type #1 is from the main menu, 2 is from the sim.
@@ -355,7 +356,7 @@ class button(uiElement):
         self.fontColour = fontColour
         self.dimensions = dimensions
         self.buttonCommand = buttonCommand
-    def detectClick(self):
+    def detectClick(self): #Returns its assigned command string to the uiManager if clicked.
         if self.rect.collidepoint(pg.mouse.get_pos()):
             return(self.buttonProcess())
         else:
@@ -373,6 +374,11 @@ class button(uiElement):
 
 #Formats
 #Colour: 0-9, A-F
+#posNumber: 0-9, .
+#Number: 0-9, ., -
+#String: any
+#Date: 0-9, /
+
 class inputBox(uiElement):
     def __init__(self, position, colour, outlineColour, outlineStrength, text, font, fontSize, fontColour,  dimensions, format, unit):
         super().__init__(position, colour, outlineColour, outlineStrength)
@@ -387,7 +393,7 @@ class inputBox(uiElement):
         self.text = text
         self.value = text
         self.clicked = False
-        self.textScalar = 0.95
+        self.textScalar = 0.973
         self.baseScalar = (1/self.textScalar)**7
     def detectClick(self):
         if self.rect.collidepoint(pg.mouse.get_pos()):
@@ -483,7 +489,7 @@ def getColour(b16):
 def getHex(colour):
     ret = ''
     for n in range(3):
-        hexVal = hex(colour[n])[2:]
+        hexVal = hex(round(colour[n]))[2:]
         if len(hexVal) == 1:
             ret += '0'+hexVal
         else:
@@ -493,7 +499,7 @@ def getHex(colour):
 def convertToDate(text):
     date = text.split('/')
     for x in range(3):
-        date[x] = int(date[x])
+        date[x] = round(float(date[x]))
     return date
 def convertFromDate(date):
     print(date)

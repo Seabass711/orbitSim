@@ -30,23 +30,25 @@ class bodyManager():
         self.collisions = True
     def addBody(self, body):
         self.bodies.append(body)
-    def clearBodies(self):
+    def clearBodies(self): #Delete all planets
         self.bodies = []
-    def clearTrails(self):
+    def clearTrails(self): #Delete all trail objects
         for body in self.bodies:
             body.clearTrail()
-    def moveAll(self, FPS):
+    def moveAll(self, FPS): #Update positions
         for body in self.bodies:
             if not body.adding:
                 body.updatePosition(FPS)
-    def calcAll(self, FPS):
+    def calcAll(self, FPS): #Update velocities
         for body in self.bodies:
             if not body.adding:
                 body.updateVelocity(FPS, self.bodies)
-    def collideAll(self, FPS):
+    def collideAll(self, FPS): #Get all collisions occuring this frame and act on them.
         for body in self.bodies:
             if not body.adding:
-                body.detectCollisions(FPS, self.bodies)
+                collision = body.detectCollisions(FPS, self.bodies)
+                if collision != False:
+                    self.doCollision(collision, FPS)
     def trailAll(self, FPS):
         for body in self.bodies:
             if not body.adding:
@@ -70,19 +72,13 @@ class bodyManager():
             tiltedVel = rotateAll(self.bodies[x].velocity, np.deg2rad(pitches[x]), 0, 0)
             self.bodies[x].position = tiltedPos
             self.bodies[x].velocity = tiltedVel
-    def returnObjects(self):
-        return self.bodies
-    def frameProcess(self, FPS, focus, pitch, roll, yaw, zoom, camOffset):
+    def frameProcess(self, FPS):
         self.trailAll(FPS)
-        if self.collisions:
-            self.collideAll(FPS)
+        self.collideAll(FPS)
         self.calcAll(FPS)
         if self.smoothing:
             self.smoothAll()
         self.moveAll(FPS)
-        self.renderAll(focus, pitch,roll, yaw, zoom, camOffset)
-    def sortBodies(self):
-        self.bodies.sort(key = getZ)
     def detectClicks(self, mPos):
         returnBody = False
         for body in self.bodies:
@@ -110,12 +106,51 @@ class bodyManager():
         if len(self.bodies) != 0:
             return self.bodies[-1]
         else:
-            return Planet('Left-click to place', [0, 0, 0], [0,0,0], (255,255,255), 10, 0, 0, 0)
+            return Planet('Left-click to place', [0, 0, 0], [0,0,0], (255,255,255), 10, 1, 0, 1)
+    def returnObjects(self):
+        return self.bodies
     def deselectAll(self):
         for body in self.bodies:
             body.selected = False
     def toggleSmooth(self):
         self.smoothing = not self.smoothing
+    def doCollision(self, command, FPS):
+        action = command[0]
+        body1 = command[1]
+        body2 = command[2]
+        print(body1.name, 'has collided with', body2.name, 'outcome:', action)
+        if self.collisions:
+            if action == 'bounce':
+                bounce(body1, body2, 1, FPS)
+            elif action == 'merge': # Less massive planet deleted. A more massive planet receives its volume and mass, and has its colour and temperature averaged.
+                if body1.__class__.__name__ == 'Sun':
+                    self.merge(body1, body2)
+                elif body2.__class__.__name__ == 'Sun':
+                    self.merge(body2, body1)
+                elif body1.mass >= body2.mass:
+                    self.merge(body1, body2)
+                else:
+                    self.merge(body2, body1)
+            elif action == 'deleteBoth':
+                self.deleteBoth(body1, body2)
+            else:
+                bounce(body1, body2, 1, FPS)
+        else:
+            bounce(body1, body2, 1, FPS)
+    def merge(self, big, small):
+        big.velocity = getPostmergeVelocity(big, small)
+        big.position = getPostmergePosition(big, small)
+        big.mass += small.mass
+        big.radius = np.round(np.cbrt(big.radius ** 3 + small.radius ** 3), 4)
+        big.colour = getAvgColour(big.colour, small.colour)
+        big.temp = (big.surfaceTemp + small.surfaceTemp) /2
+        self.bodies.remove(small)
+        del small
+    def deleteBoth(self, body1, body2):
+        self.bodies.remove(body1)
+        self.bodies.remove(body2)
+        del body1
+        del body2
 
 class Body():
     def __init__(self, name, position, velocity, colour):
@@ -143,21 +178,24 @@ class Body():
                 accel = np.add(accel, accelAdd)
         self.velocity = np.add(self.velocity, accel)
     def detectCollisions(self, FPS, bodies):
+        #Will return an array in the following format if collision is detected: [operation, body1, body2]
         for body in bodies:
             if body.adding != True and body != self:
                 dist = getDist(self.position, body.position)
                 if dist < self.radius + body.radius: #Checks if they are overlapping
-                    print(self.name, 'has collided with', body.name)
-                    self.doCollision(body, FPS)            
+                    return [self.doCollision(body, FPS), self, body]   
+        return False      
     def updatePosition(self, FPS):
         scaledVelocity = np.divide(self.velocity, FPS/VELOCITYSCALAR)
         self.position = np.add(self.position, scaledVelocity)
-    def nextPosition(self):
+    def nextPosition(self, FPS):
         scaledVelocity = np.divide(self.velocity, FPS/VELOCITYSCALAR)
         return np.add(self.position, scaledVelocity)
     def updateTrail(self, FPS, trailDur, trailFreq):
         self.trailTick += 1
-        if self.trailTick >= FPS / trailFreq:
+        if trailFreq == 0: #0 indicates no trail will ever be instantiated.
+            pass
+        elif self.trailTick >= FPS / trailFreq:
             self.trailTick = 0
             self.trail.append(Trail(self.position, self.radius/3, self.colour))
         for trail in self.trail:
@@ -175,7 +213,7 @@ class Body():
                 del trail
     def render(self,focus, pitch, roll, yaw, zoom, camOffset, trailDur, trailFreq, velIndicators, nameIndicators):
         self.screenPos = realToScreen(self.position, focus, pitch, roll, yaw, zoom, camOffset)
-        if self.screenPos[2] > 0: #Objects should only be rendered if they would be visible.
+        if self.screenPos[2] > 0 and withinSim(self.screenPos, np.ceil(self.radius/self.screenPos[2]*RADIUSSCALAR)): #Objects should only be rendered if they would be visible.
             if self.selected:
                 pg.draw.aacircle(screen, (255,255,255), self.screenPos[:2] , np.ceil(self.radius/self.screenPos[2]*RADIUSSCALAR*1.1 + 1))
             pg.draw.aacircle(screen, self.colour, self.screenPos[:2] , np.ceil(self.radius/self.screenPos[2]*RADIUSSCALAR))
@@ -203,8 +241,9 @@ class Body():
             self.selected = True
             return True
     def doCollision(self, body, FPS):
-        bounce(self, body, 1, FPS)
-    def setAsTemp(self):
+        outcome = getCollisionOutcome(self, body)
+        return outcome
+    def setAsTemp(self): #Bodies with this tag are considered temporary for the purpose of adding a new body. They do not affect physics, make trails, etc.
         self.adding = True
     def addMoon(self, name, radius, colour, orbitSpeed, orbitDist):
         self.moons.append(Moon(name, radius, colour, orbitSpeed, orbitDist))
@@ -251,23 +290,21 @@ class Trail():
         return self.size
     def render(self, focus, pitch, roll, yaw, zoom, camOffset, trailDur, trailFreq, velIndicators, nameIndicators):
         self.screenPos = realToScreen(self.position, focus, pitch, roll, yaw, zoom, camOffset)
-        if self.screenPos[2] > 0 and self.size < self.startSize - self.shrinkFactor/self.FPS:
+        if self.screenPos[2] > 0 and self.size < self.startSize - self.shrinkFactor/self.FPS and withinSim(self.screenPos, np.ceil(self.size/self.screenPos[2]*RADIUSSCALAR)):
             pg.draw.aacircle(screen, self.colour, self.screenPos[:2] , np.ceil(self.size/self.screenPos[2]*RADIUSSCALAR))
 
 def realToScreen(point, focus, pitch, roll, yaw, zoom, camOffset): #Converts a 3D position to 2D
     screenPos = np.subtract(point, focus) #Translate point such that the point is centred around the focus point.
     screenPos = round(screenPos)
-    screenPos = rotateAll(screenPos, pitch, roll, yaw) #Rotate about all three axis using the assigned pitch, roll and yaw.
-    #screenPos = persProject(screenPos, zoom)
-    #screenPos = np.add(screenPos, getCameraPoint(focus, pitch, roll, yaw, zoom))
+    if pitch == 0 and roll == 0 and yaw == 0: #Can skip rotation if not needed.
+        pass
+    else:
+        screenPos = rotateAll(screenPos, pitch, roll, yaw) #Rotate about all three axis using the assigned pitch, roll and yaw.
     screenPos = np.add(screenPos, [0,0,zoom])
     screenPos[:2] = np.divide(screenPos[:2], screenPos[2]/ZOOMSCALAR)
     screenPos = centre(screenPos, False) #Finally, add (500,400) as this is the centre of the displayed area, or (700,400) if the sidebar is not visible.
     screenPos = np.add(screenPos, camOffset)
     return screenPos
-
-def round(point):
-    return np.round(point, 1)
 
 def getRotMatrix(axis, degree):
     c = np.cos(degree)
@@ -310,6 +347,11 @@ def centre(point, fullscreen):
     point[1] += 400
     return point
 
+def withinSim(position, forgiveness): #Checks if a position is within the bounds of the simulation window.
+    if 0-forgiveness <= position[0] <= 1100+forgiveness and 0-forgiveness <= position[1] <= 800+forgiveness:
+        return True
+    return False
+
 def getCameraPoint(focus, pitch, roll, yaw, zoom): #zoom is distance, pitch, roll and yaw are direction. Focus is a translation.
     returnCoord = [0,0,zoom] #matrix steps directly back.
     returnCoord = rotateAll(returnCoord, pitch, roll, yaw)
@@ -324,17 +366,80 @@ def getDist(point1, point2):
 def getZ(body):
     return body.screenPos[2]
 
-def bounce(object1, object2, e, FPS):
-    v1 = object1.velocity
-    v2 = object2.velocity
-    m1 = object1.mass
-    m2 = object2.mass
-    displacement = object1.position - object2.position
-    object1.velocity = v1 + np.round(np.multiply(np.multiply(np.divide(np.multiply(1+e, m2), m1+m2), np.divide(np.dot(v2-v1, displacement), np.linalg.norm(displacement)**2)), displacement), 4)
-    object2.velocity = v2 + np.round(np.multiply(np.multiply(np.divide(np.multiply(1+e, m1), m1+m2), np.divide(np.dot(v1-v2, -displacement), np.linalg.norm(displacement)**2)), -displacement), 4)
-    while getDist(object1.position, object2.position) < object1.radius + object2.radius:
-        object1.updatePosition(FPS)
-        object2.updatePosition(FPS)
+def getCollisionOutcome(body1, body2):
+    criticalAngle = 55 #(more = better)
+    criticalVelocity = 30
+    type1 = body1.__class__.__name__
+    type2 = body2.__class__.__name__
+    mass1 = body1.mass
+    mass2 = body2.mass
+    if type1 == 'Sun' or type2 == 'Sun':
+        return 'merge'
+    incidentAngle = getIncidentAngle(body1, body2)
+    if incidentAngle > criticalAngle:
+        return 'bounce'
+    massRatio = getMassRatio(mass1, mass2)
+    if massRatio > 3:
+        return 'merge'
+    relVel = np.linalg.norm(body1.velocity) + np.linalg.norm(body2.velocity)
+    if relVel > criticalVelocity:
+        return 'deleteBoth'
+    return 'merge'
+
+def getIncidentAngle(body1, body2):
+    v1 = body1.velocity
+    magnitude = np.linalg.norm(v1)
+    r1 = body1.position
+    r2 = body2.position
+    displacement = np.subtract(r2, r1)
+    dist = np.linalg.norm(displacement)
+    dot = np.dot(v1, displacement)
+    totalMagnitude = np.multiply(magnitude, dist)
+    product = np.divide(dot, totalMagnitude)
+    return np.rad2deg(np.arccos(product))
+
+def getMassRatio(m1, m2):
+    if m1 == 0 and m2 == 0:
+        return 1
+    if m1 == 0 or m2 == 0:
+        return 4 #Just needs to be above 3 to trigger a merger.
+    if m1 > m2:
+        return m1/m2
+    else:
+        return m2/m1
+
+def getAvgColour(colour1, colour2):
+    returnColour = [0,0,0]
+    for x in range(3):
+        returnColour[x] += colour1[x]
+        returnColour[x] += colour2[x]        
+        returnColour[x] /= 2
+    return returnColour
+
+def getPostmergeVelocity(big, small):
+    momentum1 = np.multiply(big.velocity, big.mass)
+    momentum2 = np.multiply(small.velocity, small.mass)
+    finalMomentum = np.add(momentum1, momentum2)
+    finalVelocity = np.divide(finalMomentum, big.mass+small.mass)
+    return finalVelocity
+
+def getPostmergePosition(big, small):
+    return np.divide(np.add(big.position, small.position), 2)
+
+def round(point):
+    return np.round(point, 1)
+
+def bounce(body1, body2, e, FPS):
+    v1 = body1.velocity
+    v2 = body2.velocity
+    m1 = body1.mass
+    m2 = body2.mass
+    displacement = body1.position - body2.position
+    body1.velocity = v1 + np.round(np.multiply(np.multiply(np.divide(np.multiply(1+e, m2), m1+m2), np.divide(np.dot(v2-v1, displacement), np.linalg.norm(displacement)**2)), displacement), 4)
+    body2.velocity = v2 + np.round(np.multiply(np.multiply(np.divide(np.multiply(1+e, m1), m1+m2), np.divide(np.dot(v1-v2, -displacement), np.linalg.norm(displacement)**2)), -displacement), 4)
+    while getDist(body1.position, body2.position) < body1.radius + body2.radius:
+        body1.updatePosition(FPS)
+        body2.updatePosition(FPS)
 
 if __name__ == "__main__":
     FPS = 60
@@ -342,18 +447,19 @@ if __name__ == "__main__":
     focusPoint = [0,0,0]
     pitch, roll, yaw = 0, 0, 0
     planetManager = bodyManager()
+    #planetManager.collisions = False
     if False:
-        planetManager.addBody(Planet('Jim', [-100,0,0], [0,0,2], (255,0,255), 10, 0, 10, 10))
-        planetManager.addBody(Planet('John', [0,0,0], [0,0,0], (255,255,0), 30, 400, 10, 10))
-        planetManager.addBody(Planet('Janet', [100,0,0], [0,0,-2], (0,255,0), 10, 0, 10, 10))
-        planetManager.addBody(Planet('Stephaniel', [0, -100, 0], [2,0,0], (0,0,255), 10, 0, 10, 10))
-        planetManager.addBody(Planet('Jeffaniel', [0, 100, 0], [-2,0,0], (0,255,255), 10, 0, 10, 10))
+        planetManager.addBody(Planet('1', [-100,0,0], [0,0,5], (255,0,255), 10, 0, 10, 10))
+        planetManager.addBody(Planet('2', [0,0,0], [0,0,0], (255,255,0), 30, 30, 10, 10))
+        planetManager.addBody(Planet('3', [100,0,0], [0,0,-5], (0,255,0), 10, 0, 10, 10))
+        planetManager.addBody(Planet('4', [0, -100, 0], [5,0,0], (0,0,255), 10, 0, 10, 10))
+        planetManager.addBody(Planet('5', [0, 100, 0], [-5,0,0], (0,255,255), 10, 0, 10, 10))
     if True:
-        planetManager.addBody(Planet('Jim', [-100,0,0], [1,0,0], (255,0,255), 30, 1000, 10, 10))
-        planetManager.addBody(Planet('Jimmeee', [100,0,0], [-1,0,0], (255,0,255), 30, 1000, 10, 10))
+        planetManager.addBody(Planet('1', [-200,0,0], [1,0,0], (255,0,255), 30, 100, 10, 10))
+        planetManager.addBody(Planet('2', [200,0,0], [-1,0,0], (0,255,255), 30, 100, 10, 10))
 
     while True:
-            clock.tick(FPS)
+            clock.tick(60)
             #roll += 1/FPS
             #pitch += 1/FPS
             for event in pg.event.get():
@@ -385,5 +491,6 @@ if __name__ == "__main__":
                     if event.key == pg.K_x:
                         zoom = np.round(zoom/1.5, 1)
             screen.fill((0,0,0))
-            planetManager.frameProcess(FPS, focusPoint, pitch,roll,yaw, zoom, [0,0,0])
+            planetManager.frameProcess(FPS)
+            planetManager.renderAll(focusPoint, pitch,roll,yaw, zoom, [0,0,0])
             pg.display.flip()
