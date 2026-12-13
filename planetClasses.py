@@ -368,7 +368,7 @@ def getZ(body):
 
 def getCollisionOutcome(body1, body2):
     criticalAngle = 55 #(more = better)
-    criticalVelocity = 30
+    criticalVelocity = 1.5
     type1 = body1.__class__.__name__
     type2 = body2.__class__.__name__
     mass1 = body1.mass
@@ -382,7 +382,7 @@ def getCollisionOutcome(body1, body2):
     if massRatio > 3:
         return 'merge'
     relVel = np.linalg.norm(body1.velocity) + np.linalg.norm(body2.velocity)
-    if relVel > criticalVelocity:
+    if relVel > criticalVelocity*(body1.radius+body2.radius):
         return 'deleteBoth'
     return 'merge'
 
@@ -424,7 +424,7 @@ def getPostmergeVelocity(big, small):
     return finalVelocity
 
 def getPostmergePosition(big, small):
-    return np.divide(np.add(big.position, small.position), 2)
+    return np.divide(np.add(big.position*big.mass, small.position*small.mass), 2*(big.mass*small.mass))
 
 def round(point):
     return np.round(point, 1)

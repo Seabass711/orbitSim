@@ -2,6 +2,7 @@
 
 import numpy as np
 import pygame as pg
+import random
 
 clock = pg.time.Clock()
 
@@ -18,6 +19,10 @@ class wireframeRenderer():
         self.lineWidth = 2
         self.rotateSpeed = 0.02
         self.visible = False
+        self.radius = 1
+        self.zoom = 1
+        self.targetZoom = 1
+        self.drawingNodes = False #Don't need to draw nodes if lines are being rendered over them anyways.
     def addWireframes(self, wireframes):
         for wireframe in wireframes:
             self.wireframes.append(wireframe)
@@ -30,16 +35,21 @@ class wireframeRenderer():
     def hide(self):
         self.visible = False
     def render(self):
+        self.smoothZoom()
         self.rotateAll(0, self.rotateSpeed, 0)
         self.rotateAll(0, 0, 0.4)
         self.rotateAll(0.4, 0, 0)
         for wireframe in self.wireframes:
-            for node in wireframe.nodes:
-                pg.draw.aacircle(screen, self.colour, (centreFrame((int(node[0]), int(node[1])))), 1, 0)
+            if self.drawingNodes:
+                for node in wireframe.nodes:
+                    pg.draw.aacircle(screen, self.colour, (centreFrame((int(node[0]), int(node[1]), int(node[2])), self.zoom*self.radius)), 1, 0)
             for point1, point2 in wireframe.edges:
-                pg.draw.line(screen, self.colour, centreFrame(wireframe.nodes[point1][:2]), centreFrame(wireframe.nodes[point2][:2]), self.lineWidth)
+                pg.draw.line(screen, self.colour, centreFrame(wireframe.nodes[point1], self.zoom*self.radius), centreFrame(wireframe.nodes[point2], self.zoom*self.radius), self.lineWidth)
         self.rotateAll(-0.4, 0, 0)
         self.rotateAll(0, 0, -0.4)
+    def smoothZoom(self): #Smoothly zooms the camera in/out to capture the whole planet to account for radius changes.
+        diff = self.targetZoom - self.zoom
+        self.zoom += diff/4
 
 class Wireframe():
     def __init__(self):
@@ -75,8 +85,8 @@ class Wireframe():
         self.addNodes(points)
         self.addEdges(edges)
 
-def centreFrame(coordinate):
-    return ([coordinate[0]+400, coordinate[1]+400])
+def centreFrame(coordinate, zoom):
+    return [coordinate[0]*zoom+400, coordinate[1]*zoom+400]
 
 def rotateXMatrix(radians):        
     c = np.cos(radians)
@@ -114,11 +124,14 @@ if __name__ == '__main__':
     wireframeRenderer = wireframeRenderer()
     wireframeRenderer.addWireframes([sphere])
     while True:
-        clock.tick(30)
+        clock.tick(60)
         print(clock.get_fps())
         for event in pg.event.get():
             if event.type == pg.QUIT:
                 exit()
+            if event.type == pg.KEYDOWN:
+                if event.key == pg.K_p:
+                    wireframeRenderer.targetZoom = random.randint(1, 2000)/200
         screen.fill((0,0,0))
         wireframeRenderer.rotateAll(0, 0.02, 0)
         wireframeRenderer.rotateAll(0, 0, 0.4)

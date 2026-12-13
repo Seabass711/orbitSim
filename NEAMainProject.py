@@ -32,7 +32,7 @@ class masterRenderer():
         self.targetPitch, self.targetRoll, self.targetYaw = (0,0,0)
         self.adding = False
         self.snapping = False
-        self.smoothFactor = 3
+        self.smoothFactor = 4
         self.timeScalar = 0.855
         self.focus = [0,0,0]
         self.date = [1,1,2000]
@@ -109,22 +109,34 @@ class masterRenderer():
         self.focusPointer =(self.focusPointer + increment)%len(self.focusList)
         self.focusMode = self.focusList[self.focusPointer]
         self.currentUI.elements[6].text = self.focusMode
-        self.currentUI.elements[6].size = round(30 * (0.95)**-4 * 0.95**len(self.focusMode))
+        self.currentUI.elements[6].size = round(30 * (0.93)**-4 * 0.93**len(self.focusMode))
         if self.focusMode not in ['Free, Centre']:
             bodyRadius = self.getBodyRadius(self.focusMode)
             if bodyRadius != 0:
                 self.targetZoom = 20*bodyRadius
-    def updateFocus(self):
+    def setFocus(self, index):
+        self.focusPointer = index
+        self.focusMode = self.focusList[self.focusPointer]
+        if self.currentUI.name == 'Sim':
+            self.currentUI.elements[6].text = self.focusMode
+            self.currentUI.elements[6].size = round(30 * (0.95)**-4 * 0.95**len(self.focusMode))
+        if self.focusMode not in ['Free, Centre']:
+            bodyRadius = self.getBodyRadius(self.focusMode)
+            if bodyRadius != 0:
+                self.targetZoom = 20*bodyRadius
+    def updateFocus(self): #Updates focus point as needed.
         if self.focusMode == 'Centre':
             self.focus = self.getCentreOfMass()
         elif self.focusMode == 'Free':
             pass
         else:
             self.focus = self.getBodyPosition(self.focusMode)
-    def matchFocus(self):
+    def matchFocus(self): #Determines what the user can choose to focus on.
         self.focusList = ['Free', 'Centre']
         for body in self.planetHandler.bodies:
             self.focusList.append(body.name)
+        if not self.focusMode in self.focusList:
+            self.setFocus(1)
     def getCentreOfMass(self):
         totalMass = 0
         centre = [0,0,0]
@@ -314,7 +326,6 @@ def initPresetV2(Preset): #Reads a given preset from the presets file
     renderer.preset = Preset
     planetHandler.clearBodies()
     planetHandler.collisions = True
-    renderer.focusMode = 'Free'
     presetFile = open('presets.txt', 'r')
     presets = presetFile.readlines()
     keyTerm = 'PRESET ' + Preset
@@ -350,7 +361,8 @@ def initPresetV2(Preset): #Reads a given preset from the presets file
         readLine += 1
     presetFile.close()
     renderer.paused = True
-    #renderer.render()
+    renderer.setFocus(1)
+    renderer.render()
 
 def writeToSave(preset): #Writes a given system into the presets file
     presetFile = open('presets.txt', 'a')
@@ -390,8 +402,8 @@ def executeCommand(command):
     if command == 'exit':
         exit()
     elif command == 'newSystem':
-        initPresetV2('Test:A basic system.')
         executeCommand('swapMain+Sim')
+        initPresetV2('Test:A basic system.')
     elif command[:4] == 'swap': #Syntax: 'swap[Menu1]+[Menu2]'
         breakPoint = command.index("+")
         renderer.flipMenus(command[4:breakPoint], command[breakPoint+1:])
@@ -411,9 +423,9 @@ def executeCommand(command):
             renderer.togglePause()
     elif command[-5:] == 'Focus':
         if command[:4] == 'prev':
-            renderer.cycleFocus(-1)
-        else:
             renderer.cycleFocus(1)
+        else:
+            renderer.cycleFocus(-1)
     elif command[:3] == 'new':
         if not renderer.adding:
             renderer.adding = 1
@@ -425,8 +437,8 @@ def executeCommand(command):
             presetInterface.nextPage()
     elif command[:4] == 'load':
         initPresetV2(command[4:])
-        print(renderer.date)
         renderer.flipMenus('Presets', 'Sim')
+        print(renderer.date)
     elif command == 'inspectPlanet':
         pass
     elif command == 'deletePlanet':
@@ -517,7 +529,7 @@ def finishBody(tempBody):
     renderer.inspectSelected()
 
 def getDisplayDate(date): #Date is stored as (Day, Month, Year)
-    return f'{int(np.floor(date[0]))}/{round(date[1])}/{round(date[2])}'
+    return f'{int(np.floor(date[0]))}/{int(round(date[1]))}/{int(round(date[2]))}'
 
 def incrementDate(date, tickSpeed):
     monthToDays = {
@@ -594,18 +606,19 @@ while True:
     clock.tick(renderer.FPS)
     realFPS = 1000*(1/clock.get_time())
     fpsDisplay.text = f'FPS:{int(np.ceil(realFPS))}'
-    for event in pg.event.get():
-        renderer.handleInput(event)
+    for event in pg.event.get(): #Input Handling
+        renderer.handleInput(event) #For input boxes specifically
         if event.type == pg.QUIT:
             exit()
-        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-            if renderer.adding != False and planetClasses.withinSim(pg.mouse.get_pos(), 0):
-                nextStage(renderer.adding, renderer.tempBody)
-                renderer.adding += 1
-                if renderer.adding == 5:
-                    renderer.smoothSnap(0,0,0)
-                    finishBody(renderer.tempBody)
-                    renderer.adding = False
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1: #Either increment planet adding process, or check for any buttons being pressed.
+            if renderer.adding != False: 
+                if planetClasses.withinSim(pg.mouse.get_pos(), 0):
+                    nextStage(renderer.adding, renderer.tempBody)
+                    renderer.adding += 1
+                    if renderer.adding == 5:
+                        renderer.smoothSnap(0,0,0)
+                        finishBody(renderer.tempBody)
+                        renderer.adding = False
             else:
                 newCommand = renderer.currentUI.detectClicks()
                 if newCommand != False:

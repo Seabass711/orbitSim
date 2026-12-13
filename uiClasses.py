@@ -77,8 +77,12 @@ class inspectionInterface(uiSection):
     def matchToBody(self, body): #Match inspection UI to the selected body.
         self.body = body
         self.elements[1].text = body.name
+        #elements[2] is the wireframe. Other elements referenced are the input boxes.
         self.elements[2].colour = body.colour
         self.elements[2].rotateSpeed = 0.02/body.rotateSpeed
+        self.elements[2].radius = body.radius
+        self.elements[2].targetZoom = 1/body.radius
+        self.elements[2].zoom = self.elements[2].targetZoom
         self.elements[3].text = getHex(body.colour)
         self.elements[4].text = str(body.mass)
         self.elements[5].text = str(body.radius)
@@ -103,19 +107,25 @@ class inspectionInterface(uiSection):
             print('FOOLISH')
         self.valuesToText()
     def valuesToText(self):
-        for x in range(1, len(self.elements)):
-            if x != 2: #Element 2 is the wireframe itself, element 0 is a rectangle. Neither has a value attribute
-                self.elements[x].value = self.elements[x].text
-
+        for element in self.elements:
+            if element.__class__.__name__ == 'inputBox':
+                print(element.format)
+                if element.format == 'Number' or element.format == 'posNumber': #Ensures the number '1' gets stored as '1', not '1.0' because this makes deleting characters feel irresponsive.
+                    if round(float(element.text)) == float(element.text):
+                        element.text = str(int(float(element.text)))
+                element.value = element.text
     def updateWireframe(self): #Match the body to the input boxes.
         self.elements[1].value = self.elements[1].text
         self.body.name = self.elements[1].value
         self.elements[2].colour = getColour(self.elements[3].value)
         self.body.colour = getColour(self.elements[3].value)
         self.body.mass = round(float(self.elements[4].value))
-        self.body.radius = round(float(self.elements[5].value))
+        if 0.01< float(self.elements[5].value) < 100000: #Ensures radii that are too big/small cannot be set
+            self.body.radius = np.ceil(float(self.elements[5].value))
+            self.elements[2].radius = np.ceil(float(self.elements[5].value))
+            self.elements[2].targetZoom = 1/np.ceil(float(self.elements[5].value))   
         self.body.surfaceTemp = float(self.elements[6].value)
-        if float(self.elements[7].value) != 0:
+        if float(self.elements[7].value) != 0: #Avoids div0 error
             self.body.rotateSpeed = float(self.elements[7].value)
             self.elements[2].rotateSpeed = 0.02/float(self.elements[7].value)
         self.body.position = [float(self.elements[8].value), float(self.elements[9].value), float(self.elements[10].value)]
@@ -124,13 +134,24 @@ class inspectionInterface(uiSection):
             pass
         else:
             self.body.emissionFactor = float(self.elements[14].value)
-
     def handleInput(self, input):
         for element in self.elements:
             if type(element).__name__ == 'inputBox':
                 if element.clicked:
                     if element.handleInput(input):
                         self.updateWireframe()
+    def render(self):
+        if self.visible:
+            self.elements[2].show()
+            self.elements[2].render() #The wireframe must render behind other objects for the zoom to work.
+            self.elements[2].hide()
+            for element in self.elements:
+                if element.visible:
+                    element.render()
+    def fixRadius(self):
+        self.elements[2].radius = np.ceil(float(self.elements[5].value))
+        self.elements[2].zoom = 1/np.ceil(float(self.elements[5].value))  
+        self.elements[2].targetZoom = 1/np.ceil(float(self.elements[5].value))  
 
 class presetsInterface(uiSection): #Handled a little differently due to dynamic adding/deleting of elements. Each 'Element' is a preset.
     def __init__(self, name, elements):
@@ -250,6 +271,10 @@ class settingsInterface(uiSection): #Needs to pass variables back to the rendere
     def valuesToText(self):
         for element in self.elements:
             if element.__class__.__name__ == 'inputBox':
+                print(element.format)
+                if element.format == 'Number' or element.format == 'posNumber': #Ensures the number '1' gets stored as '1', not '1.0' because this makes deleting characters feel irresponsive.
+                    if round(float(element.text)) == float(element.text):
+                        element.text = str(int(float(element.text)))
                 element.value = element.text
 
 class uiElement():
@@ -503,7 +528,7 @@ def convertToDate(text):
     return date
 def convertFromDate(date):
     print(date)
-    return f'{int(np.floor(date[0]))}/{date[1]}/{date[2]}'
+    return f'{int(np.floor(date[0]))}/{int(date[1])}/{int(date[2])}'
 
 def validDate(text):
     monthToDays = {
