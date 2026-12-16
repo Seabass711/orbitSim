@@ -21,8 +21,8 @@ MOVEMENTSENSITIVITY=100
 PI = np.pi
 
 class masterRenderer():
-    def __init__(self, width, height, startUI, uiHandler, planetHandler):
-        self.screen = pg.display.set_mode((width, height))
+    def __init__(self, width, height, startUI=uiClasses.uiSection, uiHandler=uiClasses.uiManager, planetHandler=planetClasses.bodyManager):
+        self.screen = pg.display.set_mode((width, height), pg.SCALED | pg.RESIZABLE)
         pg.display.set_caption('Orbit Simulator')
         self.currentUI = startUI
         self.prevUI = 'None'
@@ -56,7 +56,10 @@ class masterRenderer():
                 self.updateFocus()
                 self.planetHandler.renderAll(self.focus, self.pitch, self.roll, self.yaw, self.zoom, camOffset)
             else:
-                self.planetHandler.frameProcess(self.FPS/self.timeFactor)
+                if self.planetHandler.collisions:
+                    cmdLine.newCommand(self.planetHandler.frameProcess(self.FPS/self.timeFactor))
+                else:
+                    self.planetHandler.frameProcess(self.FPS/self.timeFactor)
                 self.updateFocus()
                 self.planetHandler.renderAll(self.focus, self.pitch, self.roll, self.yaw, self.zoom, camOffset)
                 self.date = incrementDate(self.date, self.timeFactor/self.FPS * self.timeScalar)
@@ -75,7 +78,7 @@ class masterRenderer():
             if ui.name == menu2:
                 ui.show()
                 self.currentUI = ui
-        print(self.currentUI.name)
+        cmdLine.decay = 0.01 * 240 / renderer.FPS
     def snap(self, pitch, roll, yaw):
         self.pitch, self.roll, self.yaw = (pitch, roll, yaw)
     def smoothSnap(self, targetPitch, targetRoll, targetYaw):
@@ -98,7 +101,7 @@ class masterRenderer():
             self.flipMenus('Sim', 'Inspector')
             self.uiHandler.updateInspectionUI(selected)
         else:
-            print('no planet selected.')
+            cmdLine.newCommand('No planet selected')
     def handleInput(self, input):
         self.uiHandler.handleInput(input)
     def selectRecent(self):
@@ -114,6 +117,8 @@ class masterRenderer():
             bodyRadius = self.getBodyRadius(self.focusMode)
             if bodyRadius != 0:
                 self.targetZoom = 20*bodyRadius
+        if self.focusMode == 'Centre':
+            self.targetZoom = 20*self.planetHandler.returnLargest()
     def setFocus(self, index):
         self.focusPointer = index
         self.focusMode = self.focusList[self.focusPointer]
@@ -121,7 +126,7 @@ class masterRenderer():
             self.currentUI.elements[6].text = self.focusMode
             self.currentUI.elements[6].size = round(30 * (0.95)**-4 * 0.95**len(self.focusMode))
         if self.focusMode not in ['Free, Centre']:
-            bodyRadius = self.getBodyRadius(self.focusMode)
+            bodyRadius = self.getBodyRadius(self.focusPointer)
             if bodyRadius != 0:
                 self.targetZoom = 20*bodyRadius
     def updateFocus(self): #Updates focus point as needed.
@@ -130,7 +135,7 @@ class masterRenderer():
         elif self.focusMode == 'Free':
             pass
         else:
-            self.focus = self.getBodyPosition(self.focusMode)
+            self.focus = self.getBodyPosition(self.focusPointer)
     def matchFocus(self): #Determines what the user can choose to focus on.
         self.focusList = ['Free', 'Centre']
         for body in self.planetHandler.bodies:
@@ -149,12 +154,11 @@ class masterRenderer():
         else:
             centre = np.divide(centre, totalMass)
         return centre
-    def getBodyPosition(self, name):
-        for body in self.planetHandler.bodies:
-            #print(body.name)
-            if body.name == name:
-                return body.position
-        return ([0,0,0])
+    def getBodyPosition(self, pointer):
+        if pointer-2 >= len(self.planetHandler.bodies):
+            print('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAaa')
+            return ([0,0,0])
+        return self.planetHandler.bodies[pointer-2].position
     def getBodyRadius(self, name):
         for body in self.planetHandler.bodies:
             if body.name == name:
@@ -175,10 +179,10 @@ class masterRenderer():
             self.flipMenus(self.currentUI.name, self.prevUI.name)
         else:
             self.flipMenus(self.currentUI.name, 'Main')
-    def slowDown(self):
+    def speedUp(self):
         if self.timeFactor < 1024:
             self.timeFactor *= 2
-    def speedUp(self):
+    def slowDown(self):
         if self.timeFactor > 1/128:
             self.timeFactor /= 2
     def togglePause(self):
@@ -230,6 +234,8 @@ def initUI(UI):
         elements.append(uiClasses.button((1216, 775), (50, 50, 50), False, False, '<', 'wingdings', 30, (255, 255, 255), (50, 50), 'swapSim+Save'))
         elements.append(uiClasses.button((1282, 775), (50, 50, 50), False, False, 'Q', 'wingdings3', 30, (255, 255, 255), (50, 50), 'reset'))
         elements.append(uiClasses.button((1348, 775), (50, 50, 50), False, False, '?', 'Comic Sans MS', 30, (255, 255, 255), (50, 50), 'swapSim+Tutorial'))
+        #Command Feed
+        elements.append(cmdLine)
         return uiClasses.uiSection('Sim',elements)
     if UI == 'Preset Interface': #Should initialise every preset currently in the presets.txt file
         presetFile = open('presets.txt', 'r')
@@ -267,7 +273,7 @@ def initUI(UI):
         elements.append(uiClasses.text((400, 510), (255,255,255), False, False, 'Velocity Indicators', 'Comic Sans MS', 40))
         elements.append(uiClasses.text((350, 585), (255,255,255), False, False, 'Planet Names', 'Comic Sans MS', 40))
         elements.append(uiClasses.text((270, 660), (255,255,255), False, False, 'Date', 'Comic Sans MS', 40))
-        #Extra thing
+        #Back
         elements.append(uiClasses.button((910, 725), (50, 50, 50), False, False, 'Back to menu', 'Comic Sans MS', 30, (255, 255, 255), (200, 40), 'swapSettings+Main'))
         return uiClasses.settingsInterface('Settings',elements, 1)
     if UI == 'Planet Inspector':
@@ -356,7 +362,6 @@ def initPresetV2(Preset): #Reads a given preset from the presets file
                 renderer.date = textToList(planetData[1])
                 dateDisplay.text = getDisplayDate(renderer.date)
             elif planetData[0] == 'Collisions':
-                print(bool(planetData[1]))
                 planetHandler.collisions = strToBool(planetData[1])
         readLine += 1
     presetFile.close()
@@ -365,8 +370,15 @@ def initPresetV2(Preset): #Reads a given preset from the presets file
     renderer.render()
 
 def writeToSave(preset): #Writes a given system into the presets file
+    title = preset[0]+':'+preset[1]
+    version = 0
+    presetExists = scanForTitle(title) #Checks if the preset name already exists; appends number to end to avoid duplicates.
+    while presetExists:
+        version += 1
+        title = preset[0]+f' {version}:'+preset[1]
+        presetExists = scanForTitle(title)
     presetFile = open('presets.txt', 'a')
-    presetFile.write('PRESET '+preset[0]+':'+preset[1]+'\n')
+    presetFile.write('PRESET '+title+'\n')
     for body in (planetHandler.bodies):
         presetFile.write(returnLine(body))
     presetFile.write('Zoom:'+str(renderer.zoom)+'\n')
@@ -374,6 +386,27 @@ def writeToSave(preset): #Writes a given system into the presets file
     presetFile.write(f'Date:{listToText(renderer.date)}\n')
     presetFile.write(f'Collisions:{str(renderer.planetHandler.collisions)}\n')
     presetFile.close()
+    split = title.split(':')
+    presetInterface.addPreset([split[0], split[1]])
+
+def deletePreset(preset): #Read all lines, identify the first one of a given preset, and stop writing lines until another preset is identified.
+    presetFile = open('presets.txt', 'r')
+    lines = presetFile.readlines()
+    presetFile.close()
+    presetFile = open('presets.txt', 'w')
+    atPreset = False
+    for line in lines:
+        if line[:-1] != 'PRESET ' + preset:
+            if line[:6] == 'PRESET':
+                atPreset = False
+            if not atPreset:
+                presetFile.write(line)
+        else:
+            print('FOUND YOU!')
+            atPreset = True
+    presetFile.close()
+    if preset.split(':') in presetInterface.elements:
+        presetInterface.elements.remove(preset.split(':'))
 
 def returnLine(body): #Returns the line that should be written to the text file for a given body
     if body.__class__.__name__ == 'Planet':
@@ -394,10 +427,22 @@ def listToText(list): #converts a list of integers into a string
         returnList.append(float(str(round(list[x], 1))))
     return returnList
 
+def scanForTitle(title):
+    presetFile = open('presets.txt', 'r')
+    presets = presetFile.readlines()
+    keyTerm = 'PRESET '+title
+    for line in presets:
+        if line[:-1] == keyTerm:
+            presetFile.close()
+            return True
+    presetFile.close()
+    return False
+
 #USE WINGDINGS FOR TEXT IMAGES!
 
 #Handles all button presses: Every button's command code translates to a function performed in here.
 def executeCommand(command):
+    #cmdLine.newCommand(command)
     print(command)
     if command == 'exit':
         exit()
@@ -412,15 +457,23 @@ def executeCommand(command):
     elif command[:4] == 'snap':
         if command[4:] == 'Side':
             renderer.smoothSnap(PI/2,0,0)
+            cmdLine.newCommand('Side View')
         else:
             renderer.smoothSnap(0,0,0)
+            cmdLine.newCommand('Top-down View')
     elif command[:4] == 'time':
-        if command[4:] == 'Slow':
+        if command[4:] == 'Fast':
             renderer.speedUp()
-        elif command[4:] == 'Fast':
+            cmdLine.newCommand('Speed Up')
+        elif command[4:] == 'Slow':
             renderer.slowDown()
+            cmdLine.newCommand('Slowed Down')
         else:
             renderer.togglePause()
+            if renderer.paused:
+                cmdLine.newCommand('Paused')
+            else:
+                cmdLine.newCommand('Unpaused')
     elif command[-5:] == 'Focus':
         if command[:4] == 'prev':
             renderer.cycleFocus(1)
@@ -438,7 +491,6 @@ def executeCommand(command):
     elif command[:4] == 'load':
         initPresetV2(command[4:])
         renderer.flipMenus('Presets', 'Sim')
-        print(renderer.date)
     elif command == 'inspectPlanet':
         pass
     elif command == 'deletePlanet':
@@ -458,14 +510,15 @@ def executeCommand(command):
         systemName = saveInterface.elements[1].value
         systemDesc = saveInterface.elements[3].value
         writeToSave([systemName, systemDesc])
-        presetInterface.addPreset([systemName, systemDesc])
         renderer.flipMenus('Save', 'Main')
+    elif command[:3] == 'del':
+        deletePreset(command[3:])
     elif command == 'reset':
         initPresetV2(renderer.preset)
-    elif command == 'blank':
+    elif command == 'blank' or command == 'none':
         pass
     else:
-        print('Command not recognised.')
+        cmdLine.newCommand('Command not recognised')
 
 def newBody(type): #First, snap to top-down view. Left click to place the body, right click to set its velocity. After the user presses space, snap to side-on view to add a z component to position/velocity as needed, waiting on a space press again.
     #Note: currently, will instantiate a basic planet every time. 
@@ -577,6 +630,11 @@ def strToBool(text):
     else:
         return False
 
+
+cmdLine = uiClasses.commandLine((550, 775), (255,0,0), False, False, '', 'Comic Sans MS', 30)
+dateDisplay = uiClasses.text((1250,50), (255, 255, 255), False, False, getDisplayDate([1, 1, 2000]), 'Comic Sans MS', 40)
+fpsDisplay = uiClasses.text((50,775), (255, 255, 255), False, False, 'FPS: Giggle', 'Comic Sans MS', 30)
+
 mainMenu = initUI('Main Menu')
 simInterface = initUI('Simulation Interface')
 presetInterface = initUI('Preset Interface')
@@ -584,8 +642,6 @@ settingsInterface = initUI('Settings Interface')
 inspecInterface = initUI('Planet Inspector')
 saveInterface = initUI('Save Menu')
 tutorialInterface = initUI('Tutorial')
-dateDisplay = uiClasses.text((1250,50), (255, 255, 255), False, False, getDisplayDate([1, 1, 2000]), 'Comic Sans MS', 40)
-fpsDisplay = uiClasses.text((50,775), (255, 255, 255), False, False, 'FPS: Giggle', 'Comic Sans MS', 30)
 simInterface.addElement(dateDisplay)
 simInterface.addElement(fpsDisplay)
 
@@ -641,6 +697,11 @@ while True:
                         renderer.targetZoom /= 1.2
                     if event.y == -1:
                         renderer.targetZoom *= 1.2
+        if event.type == pg.KEYDOWN:
+            if event.key == pg.K_SPACE:
+                executeCommand('timePause')
+            if event.key == pg.K_f:
+                renderer.setFocus(0)
     if transforming:
         xDiff = pg.mouse.get_pos()[0] - mouseStartCoord[0]
         yDiff = mouseStartCoord[1] - pg.mouse.get_pos()[1]

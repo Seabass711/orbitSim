@@ -301,6 +301,28 @@ class text(uiElement):
         rect = renderText.get_rect(center = self.position)
         screen.blit(renderText, rect)
 
+class commandLine(text):
+    def __init__(self, position, colour, outlineColour, outlineStrength, text, font, size):
+        super().__init__(position, colour, outlineColour, outlineStrength, text, font, size)
+        self.strength = 2
+        self.decay = 0.01
+    def newCommand(self, command):
+        if command != None:
+            self.text = command
+            self.strength = 2
+    def getColour(self):
+        if self.strength >= 1:
+            return self.colour
+        else:
+            return (round(self.colour[0]*self.strength), round(self.colour[1]*self.strength), round(self.colour[2]*self.strength))
+    def render(self):
+        self.strength -= self.decay
+        if self.strength > 0:
+            renderFont = pg.font.SysFont(self.font, self.size)
+            renderText = renderFont.render(self.text, True, self.getColour())
+            rect = renderText.get_rect(center = self.position)
+            screen.blit(renderText, rect)        
+
 class image(uiElement):
     def __init__(self, position, colour, outlineColour, outlineStrength, image, size):
         super().__init__(position, colour, outlineColour, outlineStrength)

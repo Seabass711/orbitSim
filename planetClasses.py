@@ -48,7 +48,7 @@ class bodyManager():
             if not body.adding:
                 collision = body.detectCollisions(FPS, self.bodies)
                 if collision != False:
-                    self.doCollision(collision, FPS)
+                    return self.doCollision(collision, FPS)
     def trailAll(self, FPS):
         for body in self.bodies:
             if not body.adding:
@@ -74,11 +74,13 @@ class bodyManager():
             self.bodies[x].velocity = tiltedVel
     def frameProcess(self, FPS):
         self.trailAll(FPS)
-        self.collideAll(FPS)
+        collision = self.collideAll(FPS)
         self.calcAll(FPS)
         if self.smoothing:
             self.smoothAll()
         self.moveAll(FPS)
+        if collision != None: #Returns a collision if it happened.
+            return collision
     def detectClicks(self, mPos):
         returnBody = False
         for body in self.bodies:
@@ -109,6 +111,12 @@ class bodyManager():
             return Planet('Left-click to place', [0, 0, 0], [0,0,0], (255,255,255), 10, 1, 0, 1)
     def returnObjects(self):
         return self.bodies
+    def returnLargest(self):
+        topRad = 1
+        for body in self.bodies:
+            if body.radius > topRad:
+                topRad = body.radius
+        return topRad
     def deselectAll(self):
         for body in self.bodies:
             body.selected = False
@@ -118,7 +126,6 @@ class bodyManager():
         action = command[0]
         body1 = command[1]
         body2 = command[2]
-        print(body1.name, 'has collided with', body2.name, 'outcome:', action)
         if self.collisions:
             if action == 'bounce':
                 bounce(body1, body2, 1, FPS)
@@ -137,6 +144,8 @@ class bodyManager():
                 bounce(body1, body2, 1, FPS)
         else:
             bounce(body1, body2, 1, FPS)
+        return f'{body1.name} has collided with {body2.name} ({action})'
+
     def merge(self, big, small):
         big.velocity = getPostmergeVelocity(big, small)
         big.position = getPostmergePosition(big, small)
@@ -377,6 +386,7 @@ def getCollisionOutcome(body1, body2):
         return 'merge'
     incidentAngle = getIncidentAngle(body1, body2)
     if incidentAngle > criticalAngle:
+        print(incidentAngle)
         return 'bounce'
     massRatio = getMassRatio(mass1, mass2)
     if massRatio > 3:
@@ -396,7 +406,7 @@ def getIncidentAngle(body1, body2):
     dot = np.dot(v1, displacement)
     totalMagnitude = np.multiply(magnitude, dist)
     product = np.divide(dot, totalMagnitude)
-    return np.rad2deg(np.arccos(product))
+    return np.rad2deg(np.arccos(abs(product)))
 
 def getMassRatio(m1, m2):
     if m1 == 0 and m2 == 0:
@@ -424,7 +434,7 @@ def getPostmergeVelocity(big, small):
     return finalVelocity
 
 def getPostmergePosition(big, small):
-    return np.divide(np.add(big.position*big.mass, small.position*small.mass), 2*(big.mass*small.mass))
+    return np.divide(np.add(big.position*big.mass, small.position*small.mass), (big.mass+small.mass))
 
 def round(point):
     return np.round(point, 1)
